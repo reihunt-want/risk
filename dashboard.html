@@ -1,0 +1,881 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UNAIR Data Leak Risk Dashboard</title>
+  <meta name="description" content="Dashboard deteksi risiko kebocoran data pada indeks web UNAIR." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #080d18;
+      --bg2: #0d1526;
+      --card: #111827;
+      --card2: #172035;
+      --border: #1e2d4a;
+      --t1: #e8edf8;
+      --t2: #8ba3c7;
+      --t3: #4a6080;
+      --blue: #3b82f6;
+      --cyan: #06b6d4;
+      --purple: #8b5cf6;
+      --red: #ef4444;
+      --orange: #f97316;
+      --yellow: #eab308;
+      --green: #22c55e;
+      --gray: #6b7280;
+    }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    html { scroll-behavior: smooth; }
+    body { font-family:'Inter',sans-serif; background:var(--bg); color:var(--t1); min-height:100vh; }
+
+    /* NAV */
+    nav {
+      background: rgba(13,21,38,.96);
+      border-bottom: 1px solid var(--border);
+      padding: 0 1.5rem;
+      height: 60px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky; top: 0; z-index: 200;
+      backdrop-filter: blur(14px);
+    }
+    .brand { display:flex; align-items:center; gap:10px; }
+    .brand-icon {
+      width:34px; height:34px;
+      background: linear-gradient(135deg,#ef4444,#8b5cf6);
+      border-radius:8px;
+      display:flex; align-items:center; justify-content:center;
+      font-size:16px;
+    }
+    .brand-name { font-size:.95rem; font-weight:700; letter-spacing:-.02em; }
+    .brand-name em { color:var(--blue); font-style:normal; }
+    .nav-right { display:flex; align-items:center; gap:10px; }
+
+    .pill {
+      display:inline-flex; align-items:center; gap:5px;
+      padding:4px 12px; border-radius:20px; font-size:.72rem; font-weight:600;
+      border:1px solid transparent;
+    }
+    .pill.ready   { background:rgba(34,197,94,.1);  border-color:rgba(34,197,94,.3);  color:#4ade80; }
+    .pill.loading { background:rgba(59,130,246,.1); border-color:rgba(59,130,246,.3); color:#60a5fa; }
+    .pill.error   { background:rgba(239,68,68,.1);  border-color:rgba(239,68,68,.3);  color:#f87171; }
+    .dot { width:6px; height:6px; border-radius:50%; background:currentColor; }
+    .pill.ready .dot   { animation: blink 2s ease infinite; }
+    .pill.loading .dot { animation: blink .8s ease infinite; }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    .btn {
+      padding:6px 14px; border-radius:7px; font-size:.73rem; font-weight:600;
+      cursor:pointer; border:1px solid; font-family:inherit; transition:all .18s;
+    }
+    .btn-blue  { background:rgba(59,130,246,.12); border-color:rgba(59,130,246,.3); color:#60a5fa; }
+    .btn-green { background:rgba(34,197,94,.08); border-color:rgba(34,197,94,.3); color:#4ade80; }
+    .btn:hover { transform:translateY(-1px); filter:brightness(1.2); }
+    .btn:disabled { opacity:.4; cursor:not-allowed; transform:none; }
+
+    /* LAYOUT */
+    .wrap { max-width:1540px; margin:0 auto; padding:1.5rem; }
+
+    /* SECTION HEADING */
+    .sec {
+      font-size:.65rem; font-weight:700; letter-spacing:.12em; text-transform:uppercase;
+      color:var(--t3); margin-bottom:.85rem;
+      display:flex; align-items:center; gap:8px;
+    }
+    .sec::after { content:''; flex:1; height:1px; background:var(--border); }
+
+    /* STAT CARDS */
+    .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(195px,1fr)); gap:.9rem; margin-bottom:1.8rem; }
+    .sc {
+      background:var(--card); border:1px solid var(--border); border-radius:13px;
+      padding:1.2rem 1.4rem; position:relative; overflow:hidden;
+      transition:border-color .2s, transform .2s;
+    }
+    .sc:hover { border-color:var(--border-hl,var(--border)); transform:translateY(-2px); }
+    .sc-icon { position:absolute; right:1rem; top:1rem; font-size:1.5rem; opacity:.12; }
+    .sc-label { font-size:.67rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--t3); margin-bottom:.5rem; }
+    .sc-val  { font-size:2rem; font-weight:800; letter-spacing:-.04em; line-height:1; }
+    .sc-sub  { font-size:.68rem; color:var(--t3); margin-top:.35rem; }
+
+    /* CATEGORY PILLS */
+    .cats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:.7rem; margin-bottom:1.8rem; }
+    .cc {
+      background:var(--card); border:1px solid var(--border); border-radius:11px;
+      padding:.9rem 1.1rem; display:flex; align-items:center; gap:10px;
+      transition:border-color .2s;
+    }
+    .cc:hover { border-color:var(--cc-col); }
+    .cc-dot { width:9px; height:9px; border-radius:50%; background:var(--cc-col); box-shadow:0 0 7px var(--cc-col); flex-shrink:0; }
+    .cc-name { font-size:.71rem; font-weight:600; color:var(--t2); }
+    .cc-cnt  { font-size:1.25rem; font-weight:800; letter-spacing:-.03em; }
+
+    /* CHART */
+    .chart-card {
+      background:var(--card); border:1px solid var(--border); border-radius:13px;
+      padding:1.4rem; margin-bottom:1.8rem;
+    }
+    .chart-head { display:flex; align-items:flex-start; justify-content:space-between; margin-bottom:1rem; flex-wrap:wrap; gap:.5rem; }
+    .chart-title { font-size:.88rem; font-weight:700; }
+    .chart-sub   { font-size:.68rem; color:var(--t3); margin-top:2px; }
+    .legend { display:flex; gap:12px; flex-wrap:wrap; }
+    .leg { display:flex; align-items:center; gap:5px; font-size:.7rem; color:var(--t2); font-weight:500; }
+    .leg-dot { width:8px; height:8px; border-radius:50%; }
+
+    .chart-scroll { overflow-y:auto; overflow-x:hidden; scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
+    .chart-scroll::-webkit-scrollbar { width:3px; }
+    .chart-scroll::-webkit-scrollbar-thumb { background:var(--border); border-radius:3px; }
+
+    /* TABLE CARD */
+    .tcard { background:var(--card); border:1px solid var(--border); border-radius:13px; overflow:hidden; margin-bottom:1.8rem; }
+    .thead-row { display:flex; align-items:center; justify-content:space-between; padding:1rem 1.3rem; border-bottom:1px solid var(--border); flex-wrap:wrap; gap:.5rem; }
+    .thead-title { font-size:.87rem; font-weight:700; }
+    .controls { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+    .inp {
+      background:var(--bg2); border:1px solid var(--border); border-radius:7px;
+      padding:6px 11px; color:var(--t1); font-size:.75rem; font-family:inherit;
+      transition:border-color .2s; outline:none;
+    }
+    .inp:focus { border-color:var(--blue); }
+    .inp::placeholder { color:var(--t3); }
+    .sel {
+      background:var(--bg2); border:1px solid var(--border); border-radius:7px;
+      padding:6px 11px; color:var(--t1); font-size:.75rem; font-family:inherit;
+      cursor:pointer; outline:none;
+    }
+
+    table { width:100%; border-collapse:collapse; }
+    th {
+      background:rgba(17,24,39,.9); padding:9px 14px; text-align:left;
+      font-size:.64rem; font-weight:700; letter-spacing:.07em; text-transform:uppercase;
+      color:var(--t3); border-bottom:1px solid var(--border); white-space:nowrap;
+    }
+    td { padding:10px 14px; font-size:.78rem; border-bottom:1px solid rgba(30,45,74,.4); vertical-align:middle; }
+    tr:last-child td { border-bottom:none; }
+    tr:hover td { background:var(--card2); }
+
+    .mono { font-family:'JetBrains Mono',monospace; }
+    .link { color:var(--blue); text-decoration:none; font-weight:500; }
+    .link:hover { text-decoration:underline; }
+    .cyan  { color:var(--cyan); }
+    .red   { color:#f87171; }
+    .orange{ color:#fb923c; }
+
+    /* STATUS BADGE */
+    .sb {
+      display:inline-flex; align-items:center; gap:4px;
+      padding:2px 9px; border-radius:11px; font-size:.67rem; font-weight:700; white-space:nowrap;
+      border:1px solid transparent;
+    }
+    .sb.active   { background:rgba(34,197,94,.12); border-color:rgba(34,197,94,.3); color:#4ade80; }
+    .sb.inactive { background:rgba(239,68,68,.12); border-color:rgba(239,68,68,.3); color:#f87171; }
+    .sb.checking { background:rgba(234,179,8,.1); border-color:rgba(234,179,8,.3); color:#fbbf24; }
+    .sb.unknown  { background:rgba(107,114,128,.1); border-color:rgba(107,114,128,.3); color:#9ca3af; }
+
+    /* RISK COUNT */
+    .rcnt {
+      display:inline-block; background:rgba(239,68,68,.12); color:#f87171;
+      border:1px solid rgba(239,68,68,.22); border-radius:5px;
+      padding:1px 8px; font-size:.7rem; font-weight:700; font-family:'JetBrains Mono',monospace;
+    }
+
+    /* CATEGORY BADGES */
+    .cbadges { display:flex; flex-wrap:wrap; gap:3px; }
+    .cb { padding:2px 6px; border-radius:5px; font-size:.61rem; font-weight:600; }
+    .cb.credentials  { background:rgba(239,68,68,.14); color:#f87171; }
+    .cb.tokens       { background:rgba(249,115,22,.14); color:#fb923c; }
+    .cb.personal_info{ background:rgba(234,179,8,.14); color:#fbbf24; }
+    .cb.financial    { background:rgba(139,92,246,.14); color:#a78bfa; }
+    .cb.session      { background:rgba(6,182,212,.14); color:#22d3ee; }
+
+    /* SOURCE TAGS — menunjukkan dari field mana data bocor ditemukan */
+    .src-tag {
+      display:inline-block; padding:1px 5px; border-radius:4px;
+      font-size:.58rem; font-weight:700; letter-spacing:.04em;
+      text-transform:uppercase; white-space:nowrap; flex-shrink:0;
+    }
+    .src-tag.url     { background:rgba(59,130,246,.18); color:#60a5fa; border:1px solid rgba(59,130,246,.3); }
+    .src-tag.title   { background:rgba(234,179,8,.15);  color:#fbbf24; border:1px solid rgba(234,179,8,.3); }
+    .src-tag.content { background:rgba(107,114,128,.15);color:#9ca3af; border:1px solid rgba(107,114,128,.3); }
+
+    /* SAMPLE LIST — semua data bocor per dokumen */
+    .sample-list {
+      display:flex; flex-direction:column; gap:4px;
+      max-height:160px; overflow-y:auto;
+      scrollbar-width:thin; scrollbar-color:var(--border) transparent;
+    }
+    .sample-list::-webkit-scrollbar { width:2px; }
+    .sample-list::-webkit-scrollbar-thumb { background:var(--border); }
+    .sample-row {
+      display:flex; align-items:flex-start; gap:4px; flex-wrap:wrap;
+      font-size:.63rem; line-height:1.45;
+    }
+    .sample-type {
+      color:var(--t2); font-weight:600; white-space:nowrap; font-size:.6rem;
+    }
+    .sample-val {
+      font-family:'JetBrains Mono',monospace; color:#fb923c;
+      word-break:break-all; font-size:.6rem;
+    }
+
+    /* SOURCE SUMMARY per field dalam tabel domain URLs */
+    .src-summary { display:flex; flex-direction:column; gap:3px; }
+    .src-row     { display:flex; align-items:center; gap:4px; flex-wrap:wrap; }
+    .src-field   { font-size:.6rem; font-weight:700; color:var(--t2); min-width:50px; }
+
+    /* CHECK BTN */
+    .cbtn {
+      background:rgba(59,130,246,.09); border:1px solid rgba(59,130,246,.22);
+      color:#60a5fa; padding:3px 9px; border-radius:5px; font-size:.67rem;
+      font-weight:600; cursor:pointer; font-family:inherit; transition:all .18s; white-space:nowrap;
+    }
+    .cbtn:hover { background:rgba(59,130,246,.18); }
+    .cbtn:disabled { opacity:.4; cursor:not-allowed; }
+
+    /* PAGINATION */
+    .pages {
+      display:flex; align-items:center; justify-content:space-between;
+      padding:.9rem 1.3rem; border-top:1px solid var(--border);
+      flex-wrap:wrap; gap:.5rem;
+    }
+    .pg-info { font-size:.7rem; color:var(--t3); }
+    .pg-btns { display:flex; gap:4px; flex-wrap:wrap; }
+    .pb {
+      min-width:30px; height:28px; border-radius:6px; border:1px solid var(--border);
+      background:transparent; color:var(--t2); font-size:.75rem; cursor:pointer;
+      display:flex; align-items:center; justify-content:center;
+      transition:all .14s; font-family:inherit; padding:0 6px;
+    }
+    .pb:hover:not(:disabled) { background:var(--card2); border-color:var(--blue); color:var(--blue); }
+    .pb.active { background:var(--blue); border-color:var(--blue); color:#fff; font-weight:700; }
+    .pb:disabled { opacity:.3; cursor:not-allowed; }
+
+    /* EMPTY STATE */
+    .empty { text-align:center; padding:3.5rem 2rem; color:var(--t3); }
+    .empty .ei { font-size:2.5rem; margin-bottom:.8rem; opacity:.4; }
+    .empty .em { font-size:.85rem; }
+
+    /* SKELETON */
+    .skel { animation:shim 1.4s infinite linear; background:linear-gradient(90deg,var(--card) 25%,var(--card2) 50%,var(--card) 75%); background-size:200% 100%; border-radius:8px; }
+    @keyframes shim { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+    /* TOAST */
+    #toasts { position:fixed; bottom:1.2rem; right:1.2rem; z-index:9999; display:flex; flex-direction:column; gap:6px; }
+    .toast {
+      background:var(--card2); border:1px solid var(--border); border-radius:9px;
+      padding:9px 15px; font-size:.75rem; color:var(--t1);
+      box-shadow:0 8px 30px rgba(0,0,0,.45); animation:tslide .25s ease; max-width:300px;
+    }
+    @keyframes tslide { from{transform:translateX(110%);opacity:0} to{transform:translateX(0);opacity:1} }
+
+    @media(max-width:700px) {
+      .wrap { padding:.9rem; }
+      .stats { grid-template-columns:repeat(2,1fr); }
+    }
+  </style>
+</head>
+<body>
+
+<nav>
+  <div class="brand">
+    <div class="brand-icon">🛡️</div>
+    <div class="brand-name">UNAIR <em>Risk</em> Dashboard</div>
+  </div>
+  <div class="nav-right">
+    <div id="api-status" class="pill loading"><div class="dot"></div><span>Memuat…</span></div>
+    <button class="btn btn-blue" onclick="initDashboard()">↻ Refresh</button>
+    <button class="btn btn-green" id="btn-checkall" onclick="triggerCheckAll()">🌐 Cek Semua Domain</button>
+  </div>
+</nav>
+
+<div class="wrap">
+
+  <!-- STATS -->
+  <div class="sec">Ringkasan Data</div>
+  <div class="stats" id="stats">
+    <div class="skel" style="height:96px"></div>
+    <div class="skel" style="height:96px"></div>
+    <div class="skel" style="height:96px"></div>
+    <div class="skel" style="height:96px"></div>
+  </div>
+
+  <!-- CATEGORIES -->
+  <div class="sec">Kategori Risiko (Jumlah URL Beresiko per Kategori)</div>
+  <div class="cats" id="cats">
+    <div class="skel" style="height:68px"></div>
+    <div class="skel" style="height:68px"></div>
+    <div class="skel" style="height:68px"></div>
+    <div class="skel" style="height:68px"></div>
+    <div class="skel" style="height:68px"></div>
+  </div>
+
+  <!-- CHART -->
+  <div class="sec">Top Domain Unik Beresiko</div>
+  <div class="chart-card">
+    <div class="chart-head">
+      <div>
+        <div class="chart-title">Grafik Batang Horizontal — Domain Unik Beresiko</div>
+        <div class="chart-sub">Diurutkan: Aktif dulu (terbanyak → terendah), lalu Nonaktif di bawah. Label di kanan = status domain.</div>
+      </div>
+      <div class="legend">
+        <div class="leg"><div class="leg-dot" style="background:#22c55e"></div> Aktif</div>
+        <div class="leg"><div class="leg-dot" style="background:#ef4444"></div> Nonaktif</div>
+        <div class="leg"><div class="leg-dot" style="background:#6b7280"></div> Belum Dicek</div>
+      </div>
+    </div>
+    <div class="chart-scroll" id="chart-wrap" style="max-height:580px">
+      <canvas id="domain-chart"></canvas>
+    </div>
+  </div>
+
+  <!-- DOMAIN TABLE -->
+  <div class="sec">Tabel Domain Beresiko</div>
+  <div class="tcard">
+    <div class="thead-row">
+      <div class="thead-title">🌐 Domain Beresiko</div>
+      <div class="controls">
+        <input class="inp" id="dom-q" placeholder="Cari domain…" oninput="filterDomains()" style="width:200px" />
+        <select class="sel" id="dom-st" onchange="filterDomains()">
+          <option value="">Semua Status</option>
+          <option value="active">Aktif</option>
+          <option value="inactive">Nonaktif</option>
+          <option value="unknown">Belum Dicek</option>
+        </select>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>Domain</th><th>URL Beresiko</th><th>Kategori</th><th>Status</th><th>Aksi</th>
+          </tr>
+        </thead>
+        <tbody id="dom-body">
+          <tr><td colspan="6"><div class="empty"><div class="ei">⏳</div><div class="em">Memuat…</div></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pages" id="dom-pages"></div>
+  </div>
+
+  <!-- DOCS TABLE -->
+  <div class="sec">Detail URL Beresiko</div>
+  <div class="tcard">
+    <div class="thead-row">
+      <div class="thead-title">🔗 URL yang Mengandung Data Sensitif</div>
+      <div class="controls">
+        <input class="inp" id="doc-q" placeholder="Cari URL / domain…" oninput="filterDocs()" style="width:210px" />
+        <select class="sel" id="doc-cat" onchange="filterDocs()">
+          <option value="">Semua Kategori</option>
+          <option value="credentials">Credentials</option>
+          <option value="tokens">Tokens</option>
+          <option value="personal_info">Personal Info</option>
+          <option value="financial">Financial</option>
+          <option value="session">Session</option>
+        </select>
+        <select class="sel" id="doc-src" onchange="filterDocs()">
+          <option value="">Semua Sumber</option>
+          <option value="url">🔗 URL</option>
+          <option value="title">📝 Judul</option>
+          <option value="content">📄 Konten</option>
+        </select>
+        <select class="sel" id="doc-dom" onchange="filterDocs()">
+          <option value="">Semua Domain</option>
+        </select>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>#</th><th>URL</th><th>Domain</th><th>Kategori</th><th>Sumber Kebocoran</th><th>Semua Data Bocor</th><th>Unit</th>
+          </tr>
+        </thead>
+        <tbody id="doc-body">
+          <tr><td colspan="7"><div class="empty"><div class="ei">⏳</div><div class="em">Memuat…</div></div></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="pages" id="doc-pages"></div>
+  </div>
+
+</div>
+
+<div id="toasts"></div>
+
+<script>
+const API = 'http://localhost:8765';
+const CAT_C = { credentials:'#ef4444', tokens:'#f97316', personal_info:'#eab308', financial:'#8b5cf6', session:'#06b6d4' };
+const CAT_L = { credentials:'Credentials', tokens:'Tokens', personal_info:'Personal Info', financial:'Financial', session:'Session Data' };
+
+let summary = null;
+let allDoms = [], filtDoms = [];
+let allDocs = [], filtDocs = [];
+let domPage = 1, docPage = 1;
+const DOM_PS = 20, DOC_PS = 30;
+let chart = null;
+let sCache = {};
+
+// Toast
+function toast(msg, type='info') {
+  const c = { info:'#60a5fa', success:'#4ade80', error:'#f87171', warn:'#fbbf24' };
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = '<span style="color:'+( c[type]||c.info)+'">'+msg+'</span>';
+  document.getElementById('toasts').appendChild(el);
+  setTimeout(() => el.remove(), 4200);
+}
+
+// API
+async function api(path) {
+  const r = await fetch(API + path);
+  if (!r.ok) throw new Error('HTTP ' + r.status + ': ' + path);
+  return r.json();
+}
+
+// Status
+function setStatus(type, txt) {
+  const el = document.getElementById('api-status');
+  el.className = 'pill ' + type;
+  el.innerHTML = '<div class="dot"></div><span>' + txt + '</span>';
+}
+
+// INIT
+async function initDashboard() {
+  setStatus('loading', 'Memuat…');
+  try {
+    await loadSummary();
+    await loadDomains();
+    await loadDocs();
+    await loadSCache();
+    buildChart();
+    setStatus('ready', 'Siap');
+    toast('Data berhasil dimuat', 'success');
+    // Auto-cek domain setelah data dimuat — tanpa harus tekan tombol
+    autoCheckDomains();
+  } catch(e) {
+    setStatus('error', 'Error');
+    toast('❌ ' + e.message, 'error');
+  }
+}
+
+// SUMMARY
+async function loadSummary() {
+  summary = await api('/api/summary');
+  renderStats();
+  renderCats();
+}
+
+function fmt(n) { return Number(n||0).toLocaleString('id-ID'); }
+function esc(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function trunc(s,n) { s=String(s||''); return s.length>n?s.slice(0,n)+'…':s; }
+
+function renderStats() {
+  const d = summary;
+  const rp = d.total_documents > 0 ? ((d.total_risky / d.total_documents)*100).toFixed(2) : 0;
+  const dp = d.total_unique_domains > 0 ? ((d.total_unique_risky_domains / d.total_unique_domains)*100).toFixed(1) : 0;
+  document.getElementById('stats').innerHTML = `
+    <div class="sc" style="--border-hl:#3b82f644">
+      <div class="sc-icon">🗂️</div>
+      <div class="sc-label">Total Data Dilihat</div>
+      <div class="sc-val" style="color:#60a5fa">${fmt(d.total_documents)}</div>
+      <div class="sc-sub">URL ter-indeks di database</div>
+    </div>
+    <div class="sc" style="--border-hl:#ef444444">
+      <div class="sc-icon">⚠️</div>
+      <div class="sc-label">Total Beresiko</div>
+      <div class="sc-val" style="color:#f87171">${fmt(d.total_risky)}</div>
+      <div class="sc-sub">${rp}% dari total data</div>
+    </div>
+    <div class="sc" style="--border-hl:#06b6d444">
+      <div class="sc-icon">🌐</div>
+      <div class="sc-label">Domain Unik Dilihat</div>
+      <div class="sc-val" style="color:#22d3ee">${fmt(d.total_unique_domains)}</div>
+      <div class="sc-sub">Subdomain unik ter-indeks</div>
+    </div>
+    <div class="sc" style="--border-hl:#8b5cf644">
+      <div class="sc-icon">🚨</div>
+      <div class="sc-label">Domain Unik Beresiko</div>
+      <div class="sc-val" style="color:#a78bfa">${fmt(d.total_unique_risky_domains)}</div>
+      <div class="sc-sub">${dp}% dari domain ter-indeks</div>
+    </div>
+  `;
+}
+
+function renderCats() {
+  const cats = summary.risk_by_category || {};
+  document.getElementById('cats').innerHTML = Object.entries(cats).map(([k,v]) => `
+    <div class="cc" style="--cc-col:${CAT_C[k]||'#888'}">
+      <div class="cc-dot"></div>
+      <div>
+        <div class="cc-name">${CAT_L[k]||k}</div>
+        <div class="cc-cnt">${fmt(v)}</div>
+      </div>
+    </div>
+  `).join('');
+}
+
+// DOMAINS
+async function loadDomains() {
+  const data = await api('/api/domains?limit=2000');
+  allDoms = data.domains || [];
+  filtDoms = [...allDoms];
+  renderDomTable();
+  buildDocDomFilter();
+}
+
+function filterDomains() {
+  const q = document.getElementById('dom-q').value.toLowerCase();
+  const st = document.getElementById('dom-st').value;
+  filtDoms = allDoms.filter(d =>
+    (!q || d.domain.toLowerCase().includes(q)) &&
+    (!st || d.status === st)
+  );
+  domPage = 1;
+  renderDomTable();
+  buildChart();
+}
+
+function renderDomTable() {
+  const start = (domPage-1)*DOM_PS;
+  const page  = filtDoms.slice(start, start+DOM_PS);
+  const tbody = document.getElementById('dom-body');
+
+  if (!page.length) {
+    tbody.innerHTML = '<tr><td colspan="6"><div class="empty"><div class="ei">🔍</div><div class="em">Tidak ada domain ditemukan</div></div></td></tr>';
+    document.getElementById('dom-pages').innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = page.map((d, i) => {
+    const cats = (d.categories||[]).map(c => `<span class="cb ${c}">${CAT_L[c]||c}</span>`).join('');
+    return `<tr>
+      <td style="color:var(--t3);font-size:.68rem">${start+i+1}</td>
+      <td><a class="link mono" style="font-size:.72rem" href="https://${d.domain}" target="_blank">${esc(d.domain)}</a></td>
+      <td><span class="rcnt">${fmt(d.total_risky_docs)}</span></td>
+      <td><div class="cbadges">${cats}</div></td>
+      <td>${sbadge(d.status)}</td>
+      <td><button class="cbtn" onclick="checkDom('${d.domain}',this)">Cek Sekarang</button></td>
+    </tr>`;
+  }).join('');
+
+  renderPages('dom-pages', filtDoms.length, DOM_PS, domPage, p => { domPage=p; renderDomTable(); });
+}
+
+function sbadge(s) {
+  if (s==='active')   return '<span class="sb active">🟢 Aktif</span>';
+  if (s==='inactive') return '<span class="sb inactive">🔴 Nonaktif</span>';
+  if (s==='checking') return '<span class="sb checking">⏳ Mengecek…</span>';
+  return '<span class="sb unknown">⚪ Belum Dicek</span>';
+}
+
+// DOM STATUS CHECK
+async function checkDom(domain, btn) {
+  btn.disabled = true;
+  btn.textContent = '⏳…';
+  try {
+    const data = await api('/api/domain-status?domain=' + encodeURIComponent(domain));
+    sCache[domain] = data.status;
+    const d = allDoms.find(x => x.domain === domain);
+    if (d) d.status = data.status;
+    const f = filtDoms.find(x => x.domain === domain);
+    if (f) f.status = data.status;
+    renderDomTable();
+    buildChart();
+    toast(domain + ': ' + (data.status==='active'?'🟢 Aktif':'🔴 Nonaktif'), data.status==='active'?'success':'warn');
+  } catch(e) {
+    btn.textContent = 'Cek Ulang';
+    btn.disabled = false;
+    toast('Gagal cek domain', 'error');
+  }
+}
+
+async function autoCheckDomains() {
+  const unchecked = allDoms.filter(x => x.status === 'unknown').length;
+  if (unchecked === 0) {
+    toast('Semua domain sudah dicek sebelumnya', 'info');
+    return;
+  }
+  const btn = document.getElementById('btn-checkall');
+  try {
+    const data = await api('/api/check-status');
+    btn.textContent = `⏳ Mengecek (0/${data.total_domains})…`;
+    btn.disabled = true;
+    toast(`🌐 Auto-cek ${data.total_domains} domain di background…`, 'info');
+
+    const iv = setInterval(async () => {
+      await loadSCache();
+      const remaining = allDoms.filter(x => x.status === 'unknown').length;
+      const done = data.total_domains - remaining;
+      btn.textContent = `⏳ Mengecek (${done}/${data.total_domains})…`;
+      renderDomTable();
+      buildChart();
+      if (remaining === 0) {
+        clearInterval(iv);
+        const activeCount  = allDoms.filter(x => x.status === 'active').length;
+        const inactiveCount = allDoms.filter(x => x.status === 'inactive').length;
+        btn.textContent = `✅ Selesai (${activeCount}🟢 ${inactiveCount}🔴)`;
+        btn.disabled = false;
+        toast(`Pengecekan selesai: ${activeCount} aktif, ${inactiveCount} nonaktif`, 'success');
+      }
+    }, 4000);
+  } catch(e) {
+    btn.disabled = false;
+    btn.textContent = '🌐 Cek Semua Domain';
+    toast('Gagal auto-cek: ' + e.message, 'error');
+  }
+}
+
+async function triggerCheckAll() {
+  await autoCheckDomains();
+}
+
+async function loadSCache() {
+  try {
+    const data = await api('/api/status-cache');
+    sCache = data.cache || {};
+    allDoms.forEach(d => { if (sCache[d.domain]) d.status = sCache[d.domain]; });
+    filtDoms.forEach(d => { if (sCache[d.domain]) d.status = sCache[d.domain]; });
+  } catch(e) {}
+}
+
+// CHART
+function buildChart() {
+  // Sort: active (desc by count) → unknown (desc) → inactive (desc)
+  const sOrder = { active:0, unknown:1, inactive:2 };
+  const sorted = [...allDoms].sort((a,b) => {
+    const sa = sOrder[a.status]??1, sb = sOrder[b.status]??1;
+    if (sa !== sb) return sa - sb;
+    return b.total_risky_docs - a.total_risky_docs;
+  });
+  const top = sorted.slice(0, 70);
+
+  const labels = top.map(d => d.domain);
+  const vals   = top.map(d => d.total_risky_docs);
+  const bgs    = top.map(d => d.status==='active' ? 'rgba(34,197,94,.65)' : d.status==='inactive' ? 'rgba(239,68,68,.65)' : 'rgba(107,114,128,.45)');
+  const bords  = top.map(d => d.status==='active' ? '#22c55e' : d.status==='inactive' ? '#ef4444' : '#6b7280');
+  const stLbls = top.map(d => d.status==='active' ? 'AKTIF' : d.status==='inactive' ? 'NONAKTIF' : '—');
+
+  const canvas = document.getElementById('domain-chart');
+  const bh = 30;
+  canvas.height = Math.max(280, top.length * bh + 40);
+
+  if (chart) { chart.destroy(); chart = null; }
+
+  const statusPlugin = {
+    id: 'stlbls',
+    afterDraw(ch) {
+      const { ctx, scales } = ch;
+      const meta = ch.getDatasetMeta(0);
+      meta.data.forEach((bar, i) => {
+        const st = top[i]?.status || 'unknown';
+        const col = st==='active' ? '#4ade80' : st==='inactive' ? '#f87171' : '#9ca3af';
+        ctx.save();
+        ctx.fillStyle = col;
+        ctx.font = 'bold 9.5px Inter,sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(stLbls[i], scales.x.right + 6, bar.y + 3.5);
+        ctx.restore();
+      });
+    }
+  };
+
+  chart = new Chart(canvas.getContext('2d'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'URL Beresiko',
+        data: vals,
+        backgroundColor: bgs,
+        borderColor: bords,
+        borderWidth: 1,
+        borderRadius: 4,
+        barPercentage: .78,
+      }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true,
+      maintainAspectRatio: false,
+      layout: { padding: { right: 80 } },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: its => its[0].label,
+            label: its => {
+              const d = top[its.dataIndex];
+              const st = d.status==='active' ? '🟢 AKTIF' : d.status==='inactive' ? '🔴 NONAKTIF' : '⚪ BELUM DICEK';
+              return ['URL Beresiko: ' + fmt(its.raw), st, 'Kategori: ' + (d.categories||[]).join(', ')];
+            }
+          },
+          backgroundColor: '#172035', borderColor: '#1e2d4a', borderWidth:1,
+          titleColor: '#e8edf8', bodyColor: '#8ba3c7',
+        }
+      },
+      scales: {
+        x: {
+          beginAtZero: true,
+          grid: { color: 'rgba(30,45,74,.5)' },
+          ticks: { color:'#8ba3c7', font:{ size:10, family:'Inter' } }
+        },
+        y: {
+          grid: { display: false },
+          ticks: {
+            color:'#8ba3c7',
+            font:{ size:9.5, family:'JetBrains Mono, monospace' },
+            maxRotation:0,
+            callback: (v,i) => { const l=labels[i]||''; return l.length>32?l.slice(0,30)+'…':l; }
+          }
+        }
+      }
+    },
+    plugins: [statusPlugin]
+  });
+}
+
+// DOCS
+async function loadDocs() {
+  const data = await api('/api/documents?limit=5000');
+  allDocs = data.documents || [];
+  filtDocs = [...allDocs];
+  renderDocTable();
+}
+
+function buildDocDomFilter() {
+  const sel = document.getElementById('doc-dom');
+  sel.innerHTML = '<option value="">Semua Domain</option>' +
+    allDoms.map(d => '<option value="'+esc(d.domain)+'">'+esc(d.domain)+'</option>').join('');
+}
+
+function filterDocs() {
+  const q   = document.getElementById('doc-q').value.toLowerCase();
+  const cat = document.getElementById('doc-cat').value;
+  const src = document.getElementById('doc-src').value;
+  const dom = document.getElementById('doc-dom').value;
+  filtDocs = allDocs.filter(d =>
+    (!q   || (d.url||'').toLowerCase().includes(q) || (d.domain||'').toLowerCase().includes(q)) &&
+    (!cat || (d.risks && d.risks[cat])) &&
+    (!src || (d.source_summary && d.source_summary[src])) &&
+    (!dom || d.domain === dom)
+  );
+  docPage = 1;
+  renderDocTable();
+}
+
+function renderDocTable() {
+  const start = (docPage-1)*DOC_PS;
+  const page  = filtDocs.slice(start, start+DOC_PS);
+  const tbody = document.getElementById('doc-body');
+
+  if (!page.length) {
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty"><div class="ei">🔍</div><div class="em">Tidak ada URL beresiko ditemukan</div></div></td></tr>';
+    document.getElementById('doc-pages').innerHTML = '';
+    return;
+  }
+
+  tbody.innerHTML = page.map((doc, i) => {
+    const risks = doc.risks || {};
+    const srcSum = doc.source_summary || {};
+
+    // ── Kolom Kategori ──
+    const catB = Object.keys(risks).map(c =>
+      `<span class="cb ${c}">${CAT_L[c]||c}</span>`
+    ).join('');
+
+    // ── Kolom Sumber Kebocoran ──
+    // Tampilkan breakdown: field → kategori:jumlah
+    const FIELD_LABELS = { url:'🔗 URL', title:'📝 Judul', content:'📄 Konten' };
+    const srcHtml = Object.entries(srcSum).length
+      ? `<div class="src-summary">${
+          Object.entries(srcSum).map(([field, cats]) => {
+            const catPills = Object.entries(cats).map(([cat, cnt]) =>
+              `<span class="cb ${cat}" style="font-size:.55rem">${CAT_L[cat]||cat}:${cnt}</span>`
+            ).join('');
+            return `<div class="src-row">
+              <span class="src-field">${FIELD_LABELS[field]||field}</span>
+              ${catPills}
+            </div>`;
+          }).join('')
+        }</div>`
+      : '<span style="color:var(--t3);font-size:.65rem">—</span>';
+
+    // ── Kolom Semua Data Bocor ──
+    // Kumpulkan SEMUA item dari semua kategori, tampilkan dengan source tag
+    const allItems = [];
+    Object.entries(risks).forEach(([cat, arr]) => {
+      if (Array.isArray(arr)) arr.forEach(r => allItems.push({...r, cat}));
+    });
+
+    const samplesHtml = allItems.length
+      ? `<div class="sample-list">${
+          allItems.map(r => {
+            const src = r.source || 'content';
+            return `<div class="sample-row">
+              <span class="src-tag ${src}">${src}</span>
+              <span class="cb ${r.cat}" style="font-size:.58rem">${r.type}</span>
+              <code class="sample-val">${esc(r.sample||'')}</code>
+            </div>`;
+          }).join('')
+        }</div>`
+      : '<span style="color:var(--t3);font-size:.65rem">—</span>';
+
+    const unit = [doc.nama_unit, doc.kode_fakultas].filter(Boolean).join(' / ') || '—';
+
+    return `<tr>
+      <td style="color:var(--t3);font-size:.67rem">${start+i+1}</td>
+      <td style="max-width:300px;word-break:break-all">
+        <a class="mono cyan" style="font-size:.67rem;text-decoration:none" href="${esc(doc.url)}" target="_blank" title="${esc(doc.url)}">
+          ${trunc(doc.url,80)}
+        </a>
+      </td>
+      <td class="mono cyan" style="font-size:.67rem;white-space:nowrap">${esc(doc.domain||'')}</td>
+      <td><div class="cbadges">${catB}</div></td>
+      <td style="min-width:160px">${srcHtml}</td>
+      <td style="min-width:260px">${samplesHtml}</td>
+      <td style="font-size:.67rem;color:var(--t3);max-width:130px">${esc(unit)}</td>
+    </tr>`;
+  }).join('');
+
+  renderPages('doc-pages', filtDocs.length, DOC_PS, docPage, p => { docPage=p; renderDocTable(); });
+}
+
+// PAGINATION
+function renderPages(cid, total, ps, cur, cb) {
+  const tp = Math.ceil(total/ps);
+  const el = document.getElementById(cid);
+  if (tp<=1) { el.innerHTML=''; return; }
+
+  let pages = [];
+  if (tp<=7) pages = Array.from({length:tp},(_,i)=>i+1);
+  else {
+    pages=[1];
+    if (cur>3) pages.push('…');
+    for (let i=Math.max(2,cur-1); i<=Math.min(tp-1,cur+1); i++) pages.push(i);
+    if (cur<tp-2) pages.push('…');
+    pages.push(tp);
+  }
+
+  const pgs = pages.map(p => p==='…'
+    ? '<button class="pb" disabled>…</button>'
+    : `<button class="pb ${p===cur?'active':''}" onclick="(${cb.toString()})(${p})">${p}</button>`
+  ).join('');
+
+  el.innerHTML = `
+    <div class="pg-info">Menampilkan ${(cur-1)*ps+1}–${Math.min(cur*ps,total)} dari ${fmt(total)} data</div>
+    <div class="pg-btns">
+      <button class="pb" ${cur===1?'disabled':''} onclick="(${cb.toString()})(${cur-1})">‹</button>
+      ${pgs}
+      <button class="pb" ${cur===tp?'disabled':''} onclick="(${cb.toString()})(${cur+1})">›</button>
+    </div>
+  `;
+}
+
+initDashboard();
+</script>
+</body>
+</html>
